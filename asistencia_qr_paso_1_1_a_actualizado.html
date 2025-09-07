@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Asistencia QR — Paso 1 (1°A actualizado)</title>
+  <style>
+    :root { --bg:#0f172a; --card:#111827; --muted:#94a3b8; --accent:#22c55e; --warn:#f59e0b; --danger:#ef4444; --text:#e5e7eb; }
+    *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,"Helvetica Neue",Arial; background:var(--bg); color:var(--text)}
+    header{padding:16px 20px;border-bottom:1px solid #1f2937;background:#0b1222;position:sticky;top:0;z-index:10}
+    h1{margin:0;font-size:18px;font-weight:700}
+    main{max-width:1100px;margin:0 auto;padding:20px;display:grid;gap:16px}
+    .grid{display:grid;gap:12px}
+    .cols{grid-template-columns:repeat(12,1fr)}
+    .card{background:var(--card);border:1px solid #1f2937;border-radius:14px;padding:14px}
+    label{font-size:12px;color:var(--muted);display:block;margin-bottom:6px}
+    input,textarea,select,button{font:inherit}
+    input[type="text"], input[type="date"], input[type="time"], textarea{width:100%;padding:10px;border-radius:10px;border:1px solid #253046;background:#0b1222;color:var(--text)}
+    textarea{min-height:140px;resize:vertical}
+    .row{display:flex;flex-wrap:wrap;gap:8px}
+    .btn{padding:10px 14px;border-radius:12px;border:1px solid #253046;background:#0b1222;color:var(--text);cursor:pointer}
+    .btn:hover{filter:brightness(1.1)}
+    .btn.primary{background:#0ea5e9;border-color:#0284c7}
+    .btn.good{background:var(--accent);border-color:#16a34a;color:#052e16}
+    .btn.warn{background:var(--warn);border-color:#b45309;color:#1f1300}
+    .btn.bad{background:var(--danger);border-color:#b91c1c}
+    .muted{color:var(--muted);font-size:12px}
+    table{width:100%;border-collapse:collapse;border:1px solid #1f2937;border-radius:12px;overflow:hidden}
+    th,td{padding:10px;border-bottom:1px solid #1f2937;text-align:left;font-size:14px}
+    th{background:#0b1222;color:#cbd5e1;position:sticky;top:0}
+    .status-asistencia{color:#052e16;background:rgba(34,197,94,.2);padding:4px 8px;border-radius:999px;font-weight:700;font-size:12px}
+    .status-retardo{color:#3b1a00;background:rgba(245,158,11,.25);padding:4px 8px;border-radius:999px;font-weight:700;font-size:12px}
+    .status-falta{color:#450a0a;background:rgba(239,68,68,.25);padding:4px 8px;border-radius:999px;font-weight:700;font-size:12px}
+    .pill{display:inline-block;padding:4px 8px;border:1px dashed #374151;border-radius:999px;font-size:12px;color:#cbd5e1}
+    #reader{width:100%;min-height:320px;}
+    .footer-note{font-size:12px;color:#93a1b5}
+    .small{font-size:12px}
+  </style>
+  <script src="https://unpkg.com/html5-qrcode" defer></script>
+</head>
+<body>
+<header>
+  <h1>Asistencia QR — Paso 1 (1°A actualizado)</h1>
+  <div class="muted small">Escanea QR de tus alumnos y genera pase de lista. En el Paso 2 lo conectaremos a Google Sheets y generaremos QRs individuales.</div>
+</header>
+<main>
+  <section class="card grid cols" style="grid-template-columns: repeat(12,1fr); gap:14px; align-items:end;">
+    <div style="grid-column: span 3; min-width:230px;">
+      <label for="sessionDate">Fecha de sesión</label>
+      <input type="date" id="sessionDate" />
+    </div>
+    <div style="grid-column: span 2; min-width:170px;">
+      <label for="cutoffTime">Hora límite (retardo después de):</label>
+      <input type="time" id="cutoffTime" value="08:20" />
+    </div>
+    <div style="grid-column: span 3; min-width:230px;">
+      <label for="groupName">Grupo / Materia (opcional)</label>
+      <input type="text" id="groupName" placeholder="1°A Telesecundaria Ignacio Rodríguez" />
+    </div>
+    <div style="grid-column: span 4; min-width:260px;">
+      <label>Acciones</label>
+      <div class="row">
+        <button class="btn primary" id="startScan">Iniciar lector</button>
+        <button class="btn" id="stopScan">Detener lector</button>
+        <button class="btn good" id="closeRoll">Cerrar pase (marcar faltas)</button>
+        <button class="btn" id="exportCsv">Exportar CSV</button>
+      </div>
+    </div>
+    <div style="grid-column: span 12;">
+      <span class="pill">Tip: también puedes teclear un ID manual si falla la cámara.</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="row" style="align-items:center; justify-content:space-between; gap:12px; margin-bottom:8px;">
+      <div>
+        <label>Escáner</label>
+        <div class="muted small">Permite acceso a la cámara. Acepta QR con el <strong>ID del alumno</strong> (por ejemplo: <code>001</code>).</div>
+      </div>
+      <div class="row">
+        <input type="text" id="manualId" placeholder="Entrada manual de ID (ej. 001)" />
+        <button class="btn" id="manualBtn">Registrar manual</button>
+      </div>
+    </div>
+    <div id="reader" class="card" style="padding:0;min-height:340px;"></div>
+  </section>
+
+  <section class="card grid cols">
+    <div style="grid-column: span 7;">
+      <label for="roster">Lista (ID,Nombre) — uno por línea</label>
+      <textarea id="roster" spellcheck="false" placeholder="001,APELLIDO NOMBRE\n002,APELLIDO NOMBRE\n...\n"></textarea>
+      <div class="row" style="margin-top:8px;">
+        <button class="btn" id="loadRoster">Cargar/Actualizar lista</button>
+        <button class="btn bad" id="clearAll">Reiniciar día</button>
+      </div>
+      <div class="muted small" style="margin-top:6px;">Formato aceptado: <code>ID,Nombre</code>. El QR debe contener el <strong>ID</strong>. Si escaneas un ID que no está en la lista, se guardará como "DESCONOCIDO".</div>
+    </div>
+    <div style="grid-column: span 5;">
+      <label>Resumen rápido</label>
+      <div class="row">
+        <div class="pill" id="pillPresentes">Presentes: 0</div>
+        <div class="pill" id="pillRetardos">Retardos: 0</div>
+        <div class="pill" id="pillFaltas">Faltas: 0</div>
+      </div>
+      <div style="margin-top:12px;" class="footer-note">Cuando presiones <strong>Cerrar pase</strong>, quienes no hayan escaneado se marcarán como <strong>Falta</strong>.</div>
+    </div>
+  </section>
+
+  <section class="card">
+    <label>Registros del día</label>
+    <div style="overflow:auto; max-height:400px;">
+      <table id="table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>ID</th>
+            <th>Nombre</th>
+            <th>Hora</th>
+            <th>Estado</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card footer-note">
+    <div>Recomendación: abre este archivo con un servidor local (por ejemplo, extensión "Live Server" en VS Code) o súbelo a un sitio HTTPS para que el navegador permita usar la cámara.</div>
+  </section>
+</main>
+
+<script>
+(function(){
+  // ===== Utilidades =====
+  const $ = sel => document.querySelector(sel);
+  const nowMX = () => new Date(); // usa zona local del dispositivo
+  const pad = n => String(n).padStart(2,'0');
+  const fmtTime = d => `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  const fmtDate = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+
+  // ===== Estado =====
+  const state = {
+    roster: new Map(), // id -> nombre
+    attendance: new Map(), // id -> { id, nombre, hora, estado }
+    closed: false,
+    scanner: null,
+    lastScan: { id: null, at: 0 },
+  };
+
+  // ===== DOM =====
+  const sessionDate = $('#sessionDate');
+  const cutoffTime = $('#cutoffTime');
+  const groupName = $('#groupName');
+  const startBtn = $('#startScan');
+  const stopBtn = $('#stopScan');
+  const closeBtn = $('#closeRoll');
+  const exportBtn = $('#exportCsv');
+  const loadRosterBtn = $('#loadRoster');
+  const clearAllBtn = $('#clearAll');
+  const rosterTA = $('#roster');
+  const readerDiv = $('#reader');
+  const tbody = $('#tbody');
+  const manualIdInput = $('#manualId');
+  const manualBtn = $('#manualBtn');
+  const pillPresentes = $('#pillPresentes');
+  const pillRetardos = $('#pillRetardos');
+  const pillFaltas = $('#pillFaltas');
+
+  // ===== Inicialización =====
+  function setDefaults(){
+    const today = fmtDate(nowMX());
+    if(!sessionDate.value) sessionDate.value = today;
+
+    // Precargar tu grupo 1°A (puedes editarlo)
+    const preload = [
+      ["001","ÁVILA REYES ANGELINA DANIELA"],
+      ["002","BONILLA SALAZAR DAIRA LIZETH"],
+      ["003","CALIXTO REYES ALIZON SAMANTHA"],
+      ["004","CÁNDIDA DE LA CRUZ CAROLINA"],
+      ["005","CISNEROS ALMANZA LILIANA"],
+      ["006","DE LA CRUZ BURGOS MELANI"],
+      ["007","DÍAS LORENZO SANTIAGO"],
+      ["008","DIAZ AYALA KARLA SARHAI"],
+      ["009","DOMÍNGUEZ POLO KEVIN ALEXIS"],
+      ["010","DORANTES BALTAZAR DIEGO"],
+      ["011","GALLEGOS CRISTÓBAL MONTSERRAT"],
+      ["012","GARCÍA GARCIA DYLAN"],
+      ["013","GUTIÉRREZ TORIBIO DIANA PAOLA"],
+      ["014","MEJÍA MIRANDA JULIETA"],
+      ["015","MOLINA CRUZ JAN KARLO"],
+      ["016","RAMÍREZ ANTONIO RICARDO"],
+      ["017","RAMÍREZ BERNAL JHOANA LLAMILET"],
+      ["018","RAMÍREZ MORALES DILAN SANTIAGO"],
+      ["019","RAMOS GASPAR ALISON ESMERALDA"],
+      ["020","SANTIBAÑEZ GARCÍA AXEL YAMIL"],
+      ["021","SERRANO NIETO CRISTIAN BENJAMÍN"],
+      ["022","VILCHIS HERNÁNDEZ ANA ITZEL"],
+    ];
+
+    rosterTA.value = preload.map(([id,n]) => `${id},${n}`).join('\n');
+    applyRosterFromTextarea();
+    hydrateFromStorage();
+    renderTable();
+    updatePills();
+  }
+
+  // ===== Persistencia local =====
+  function storageKey(){
+    return `asistenciaqr:${sessionDate.value}`;
+  }
+  function saveToStorage(){
+    const data = {
+      roster: Array.from(state.roster.entries()),
+      attendance: Array.from(state.attendance.entries()),
+      closed: state.closed,
+      meta: { cutoff: cutoffTime.value, group: groupName.value }
+    };
+    localStorage.setItem(storageKey(), JSON.stringify(data));
+  }
+  function hydrateFromStorage(){
+    const raw = localStorage.getItem(storageKey());
+    if(!raw) return;
+    try{
+      const obj = JSON.parse(raw);
+      state.roster = new Map(obj.roster);
+      state.attendance = new Map(obj.attendance);
+      state.closed = !!obj.closed;
+      if(obj.meta){
+        cutoffTime.value = obj.meta.cutoff || cutoffTime.value;
+        groupName.value = obj.meta.group || '';
+      }
+    }catch(e){ console.warn('No se pudo cargar almacenamiento local', e); }
+  }
+
+  // ===== Roster =====
+  function applyRosterFromTextarea(){
+    const lines = rosterTA.value.split(/\n+/).map(s=>s.trim()).filter(Boolean);
+    const map = new Map();
+    for(const line of lines){
+      const [idRaw, ...nameParts] = line.split(',');
+      const id = (idRaw || '').trim();
+      const nombre = nameParts.join(',').trim() || 'SIN NOMBRE';
+      if(!id){ continue; }
+      map.set(id, nombre.toUpperCase());
+    }
+    state.roster = map;
+    saveToStorage();
+  }
+
+  // ===== Lógica de registro =====
+  function isAfterCutoff(date){
+    const [h,m] = (cutoffTime.value || '08:20').split(':').map(Number);
+    const cmp = new Date(date);
+    cmp.setHours(h, m, 0, 0);
+    return date.getTime() > cmp.getTime();
+  }
+
+  function registerId(id, source='qr'){
+    if(state.closed){ alert('El pase ya fue cerrado. Reinicia o cambia la fecha.'); return; }
+    const cleanId = String(id).trim();
+    if(!cleanId){ return; }
+
+    // evitar duplicados (mantener el primer registro)
+    if(state.attendance.has(cleanId)){
+      return;
+    }
+
+    const fecha = sessionDate.value;
+    const momento = nowMX();
+    const hora = fmtTime(momento);
+    const tarde = isAfterCutoff(momento);
+
+    const nombre = state.roster.get(cleanId) || 'DESCONOCIDO';
+    const estado = tarde ? 'RETARDO' : 'ASISTENCIA';
+
+    state.attendance.set(cleanId, { id: cleanId, nombre, hora, estado, fecha, fuente: source });
+    renderTable();
+    updatePills();
+    beep();
+    saveToStorage();
+  }
+
+  function closeRoll(){
+    if(state.closed){ return; }
+    // Marcar faltas a quienes no registraron
+    for(const [id, nombre] of state.roster.entries()){
+      if(!state.attendance.has(id)){
+        state.attendance.set(id, { id, nombre, hora: '', estado: 'FALTA', fecha: sessionDate.value, fuente: 'auto' });
+      }
+    }
+    state.closed = true;
+    renderTable();
+    updatePills();
+    saveToStorage();
+  }
+
+  function clearAll(){
+    if(!confirm('¿Reiniciar registros del día?')) return;
+    state.attendance.clear();
+    state.closed = false;
+    renderTable();
+    updatePills();
+    saveToStorage();
+  }
+
+  // ===== Render =====
+  function renderTable(){
+    const rows = Array.from(state.attendance.values())
+      .sort((a,b)=>{
+        // Orden: Faltas al final, luego por hora
+        const order = (x)=> x.estado==='FALTA'?2 : x.estado==='RETARDO'?1 : 0;
+        const d = order(a) - order(b);
+        if(d!==0) return d;
+        return (a.hora||'99:99:99').localeCompare(b.hora||'99:99:99');
+      })
+      .map((r,i)=>{
+        const cls = r.estado==='ASISTENCIA'?'status-asistencia':(r.estado==='RETARDO'?'status-retardo':'status-falta');
+        return `<tr>
+          <td>${i+1}</td>
+          <td>${r.id}</td>
+          <td>${r.nombre}</td>
+          <td>${r.hora||'-'}</td>
+          <td><span class="${cls}">${r.estado}</span></td>
+        </tr>`;
+      }).join('');
+    tbody.innerHTML = rows || `<tr><td colspan="5" class="muted">Sin registros aún.</td></tr>`;
+  }
+
+  function updatePills(){
+    let a=0, r=0, f=0;
+    for(const v of state.attendance.values()){
+      if(v.estado==='ASISTENCIA') a++; else if(v.estado==='RETARDO') r++; else if(v.estado==='FALTA') f++;
+    }
+    // Si el pase no está cerrado, faltas = total roster - presentes - retardos
+    if(!state.closed){
+      const total = state.roster.size;
+      f = Math.max(0, total - (a + r));
+    }
+    pillPresentes.textContent = `Presentes: ${a}`;
+    pillRetardos.textContent = `Retardos: ${r}`;
+    pillFaltas.textContent = `Faltas: ${f}`;
+  }
+
+  // ===== Exportación =====
+  function exportCsv(){
+    const fecha = sessionDate.value;
+    const grupo = (groupName.value||'').replaceAll(',', ' ');
+    const header = ['Fecha','Grupo','ID','Nombre','Hora','Estado'];
+    const lines = [header.join(',')];
+    const all = Array.from(state.attendance.values());
+    // Incluir también quienes falten si no se ha cerrado
+    if(!state.closed){
+      for(const [id, nombre] of state.roster.entries()){
+        if(!state.attendance.has(id)){
+          all.push({ id, nombre, hora:'', estado:'FALTA', fecha });
+        }
+      }
+    }
+    // Ordenar por nombre
+    all.sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));
+    for(const r of all){
+      const row = [fecha, grupo, r.id, `"${r.nombre}"`, r.hora || '', r.estado];
+      lines.push(row.join(','));
+    }
+    const blob = new Blob(["\uFEFF" + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `asistencia_${fecha}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  // ===== Sonido de confirmación =====
+  function beep(){
+    try{
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(880, ctx.currentTime);
+      o.connect(g); g.connect(ctx.destination);
+      o.start();
+      setTimeout(()=>{ o.stop(); ctx.close(); }, 120);
+    }catch(e){}
+  }
+
+  // ===== Escáner (html5-qrcode) =====
+  async function startScanner(){
+    try{
+      if(state.scanner){ return; }
+      const Html5Qrcode = window.Html5Qrcode;
+      if(!Html5Qrcode){ alert('La librería del escáner no cargó aún. Espera un segundo y vuelve a intentar.'); return; }
+      state.scanner = new Html5Qrcode('reader');
+      const qrConfig = { fps: 10, qrbox: 280, aspectRatio: 1.333 };
+      await state.scanner.start(
+        { facingMode: { exact: 'environment' } },
+        qrConfig,
+        (decodedText)=>{
+          const text = (decodedText||'').trim();
+          const now = Date.now();
+          if(text && (text !== state.lastScan.id || now - state.lastScan.at > 1500)){
+            state.lastScan = { id: text, at: now };
+            registerId(text, 'qr');
+          }
+        },
+        (err)=>{
+          // silencioso
+        }
+      );
+    }catch(e){
+      console.error(e);
+      alert('No se pudo iniciar la cámara. Abre el archivo en HTTPS o usa un servidor local (Live Server).');
+      stopScanner();
+    }
+  }
+
+  async function stopScanner(){
+    try{
+      if(state.scanner){
+        await state.scanner.stop();
+        await state.scanner.clear();
+        state.scanner = null;
+      }
+    }catch(e){ console.warn(e); }
+  }
+
+  // ===== Eventos =====
+  startBtn.addEventListener('click', startScanner);
+  stopBtn.addEventListener('click', stopScanner);
+  manualBtn.addEventListener('click', ()=>{
+    const v = manualIdInput.value.trim();
+    if(v){ registerId(v, 'manual'); manualIdInput.value=''; manualIdInput.focus(); }
+  });
+  loadRosterBtn.addEventListener('click', ()=>{ applyRosterFromTextarea(); renderTable(); updatePills(); });
+  clearAllBtn.addEventListener('click', clearAll);
+  closeBtn.addEventListener('click', closeRoll);
+  exportBtn.addEventListener('click', exportCsv);
+  sessionDate.addEventListener('change', ()=>{ hydrateFromStorage(); renderTable(); updatePills(); });
+  cutoffTime.addEventListener('change', saveToStorage);
+  groupName.addEventListener('input', saveToStorage);
+
+  window.addEventListener('beforeunload', saveToStorage);
+
+  // Go!
+  setDefaults();
+})();
+</script>
+</body>
+</html>
